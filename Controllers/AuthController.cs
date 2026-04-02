@@ -66,4 +66,52 @@ public class AuthController : Controller
 
         return View("CheckEmail");
     }
+
+    [HttpGet("verify")]
+    public async Task<IActionResult> Verify(Guid token)
+    {
+        var magicLink = await _db.MagicLinkTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t =>
+                t.Token == token &&
+                t.UsedAt == null &&
+                t.ExpiresAt > DateTime.UtcNow);
+
+        if (magicLink is null) return View("VerifyError");
+
+        magicLink.UsedAt = DateTime.UtcNow;
+
+        var accessToken = _jwtService.GenerateAccessToken(magicLink.User.Id, magicLink.User.Email);
+
+        var refreshTokenValue = Guid.NewGuid();
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = magicLink.UserId,
+            Token = refreshTokenValue,
+            ExpiresAt = DateTime.UtcNow.AddHours(_settings.RefreshTokenExpiryHours),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        Response.Cookies.Append("access_token", accessToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Expires = DateTimeOffset.UtcNow.AddHours(_settings.AccessTokenExpiryHours)
+        });
+
+        if (Request.Headers.Accept.ToString().Contains("application/json"))
+        {
+            return Ok(new
+            {
+                access_token = accessToken,
+                refresh_token = refreshTokenValue.ToString(),
+                expires_in = _settings.AccessTokenExpiryHours * 3600
+            });
+        }
+
+        return Redirect("/");
+    }
 }

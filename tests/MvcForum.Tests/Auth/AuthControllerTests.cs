@@ -104,4 +104,87 @@ public class AuthControllerTests : IDisposable
         Assert.Null(view.ViewName);
         await _userLoggedIn.DidNotReceive().NotifyAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<DateTime>());
     }
+
+    // --- Verify ---
+
+    private async Task<(MvcForum.Database.Entities.User user, MvcForum.Database.Entities.MagicLinkToken link)>
+        SeedValidMagicLink(string email = "user@example.com", int minutesUntilExpiry = 10)
+    {
+        var user = new MvcForum.Database.Entities.User
+        {
+            Id = Guid.NewGuid(), Email = email, CreatedAt = DateTime.UtcNow
+        };
+        _db.Users.Add(user);
+        var link = new MvcForum.Database.Entities.MagicLinkToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = Guid.NewGuid(),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(minutesUntilExpiry),
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.MagicLinkTokens.Add(link);
+        await _db.SaveChangesAsync();
+        return (user, link);
+    }
+
+    [Fact]
+    public async Task Verify_WithValidToken_MarksTokenUsedAndSetsAccessCookie()
+    {
+        var (_, link) = await SeedValidMagicLink();
+
+        var result = await _controller.Verify(link.Token);
+
+        var refreshed = await _db.MagicLinkTokens.FindAsync(link.Id);
+        Assert.NotNull(refreshed!.UsedAt);
+
+        var cookies = _controller.Response.Headers["Set-Cookie"].ToString();
+        Assert.Contains("access_token", cookies);
+    }
+
+    [Fact]
+    public async Task Verify_WithValidToken_StoresRefreshToken()
+    {
+        var (_, link) = await SeedValidMagicLink();
+
+        await _controller.Verify(link.Token);
+
+        Assert.Equal(1, await _db.RefreshTokens.CountAsync());
+        var rt = await _db.RefreshTokens.SingleAsync();
+        Assert.True(rt.ExpiresAt > DateTime.UtcNow.AddHours(47));
+        Assert.Null(rt.RevokedAt);
+    }
+
+    [Fact]
+    public async Task Verify_WithExpiredToken_ReturnsVerifyErrorView()
+    {
+        var (_, link) = await SeedValidMagicLink(minutesUntilExpiry: -1);
+
+        var result = await _controller.Verify(link.Token);
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.Equal("VerifyError", view.ViewName);
+    }
+
+    [Fact]
+    public async Task Verify_WithAlreadyUsedToken_ReturnsVerifyErrorView()
+    {
+        var (_, link) = await SeedValidMagicLink();
+        link.UsedAt = DateTime.UtcNow.AddMinutes(-1);
+        await _db.SaveChangesAsync();
+
+        var result = await _controller.Verify(link.Token);
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.Equal("VerifyError", view.ViewName);
+    }
+
+    [Fact]
+    public async Task Verify_WithUnknownToken_ReturnsVerifyErrorView()
+    {
+        var result = await _controller.Verify(Guid.NewGuid());
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.Equal("VerifyError", view.ViewName);
+    }
 }
