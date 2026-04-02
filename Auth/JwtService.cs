@@ -59,7 +59,7 @@ public class JwtService
                 ClockSkew = TimeSpan.Zero
             }, out _);
         }
-        catch
+        catch (SecurityTokenException)
         {
             return null;
         }

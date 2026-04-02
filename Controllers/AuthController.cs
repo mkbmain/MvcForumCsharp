@@ -94,14 +94,6 @@ public class AuthController : Controller
         });
         await _db.SaveChangesAsync();
 
-        Response.Cookies.Append("access_token", accessToken, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Lax,
-            Expires = DateTimeOffset.UtcNow.AddHours(_settings.AccessTokenExpiryHours)
-        });
-
         if (Request.Headers.Accept.ToString().Contains("application/json"))
         {
             return Ok(new
@@ -112,12 +104,21 @@ public class AuthController : Controller
             });
         }
 
+        Response.Cookies.Append("access_token", accessToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Lax,
+            Expires = DateTimeOffset.UtcNow.AddHours(_settings.AccessTokenExpiryHours)
+        });
+
         return Redirect("/");
     }
 
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
     {
+        if (request is null) return Unauthorized();
         if (!Guid.TryParse(request.RefreshToken, out var tokenGuid))
             return Unauthorized();
 
@@ -165,6 +166,7 @@ public class AuthController : Controller
     }
 
     [HttpPost("logout")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> Logout()
     {
         var userIdString = User.FindFirst("sub")?.Value;
