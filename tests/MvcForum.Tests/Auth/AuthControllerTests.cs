@@ -187,4 +187,84 @@ public class AuthControllerTests : IDisposable
         var view = Assert.IsType<ViewResult>(result);
         Assert.Equal("VerifyError", view.ViewName);
     }
+
+    // --- Refresh ---
+
+    private async Task<(MvcForum.Database.Entities.User user, MvcForum.Database.Entities.RefreshToken rt)>
+        SeedActiveRefreshToken(string email = "user@example.com")
+    {
+        var user = new MvcForum.Database.Entities.User
+        {
+            Id = Guid.NewGuid(), Email = email, CreatedAt = DateTime.UtcNow
+        };
+        _db.Users.Add(user);
+        var rt = new MvcForum.Database.Entities.RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = Guid.NewGuid(),
+            ExpiresAt = DateTime.UtcNow.AddHours(48),
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.RefreshTokens.Add(rt);
+        await _db.SaveChangesAsync();
+        return (user, rt);
+    }
+
+    [Fact]
+    public async Task Refresh_WithValidToken_RevokesOldAndIssuesNew()
+    {
+        var (_, rt) = await SeedActiveRefreshToken();
+        var request = new RefreshRequest { RefreshToken = rt.Token.ToString() };
+
+        var result = await _controller.Refresh(request);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.NotNull(ok.Value);
+
+        var old = await _db.RefreshTokens.FindAsync(rt.Id);
+        Assert.NotNull(old!.RevokedAt);
+
+        Assert.Equal(2, await _db.RefreshTokens.CountAsync()); // old + new
+    }
+
+    [Fact]
+    public async Task Refresh_WithExpiredToken_ReturnsUnauthorized()
+    {
+        var (_, rt) = await SeedActiveRefreshToken();
+        rt.ExpiresAt = DateTime.UtcNow.AddHours(-1);
+        await _db.SaveChangesAsync();
+
+        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = rt.Token.ToString() });
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
+    public async Task Refresh_WithRevokedToken_ReturnsUnauthorized()
+    {
+        var (_, rt) = await SeedActiveRefreshToken();
+        rt.RevokedAt = DateTime.UtcNow.AddMinutes(-5);
+        await _db.SaveChangesAsync();
+
+        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = rt.Token.ToString() });
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
+    public async Task Refresh_WithUnknownToken_ReturnsUnauthorized()
+    {
+        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = Guid.NewGuid().ToString() });
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
+
+    [Fact]
+    public async Task Refresh_WithInvalidGuid_ReturnsUnauthorized()
+    {
+        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = "not-a-guid" });
+
+        Assert.IsType<UnauthorizedResult>(result);
+    }
 }

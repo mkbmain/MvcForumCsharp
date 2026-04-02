@@ -114,4 +114,53 @@ public class AuthController : Controller
 
         return Redirect("/");
     }
+
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
+    {
+        if (!Guid.TryParse(request.RefreshToken, out var tokenGuid))
+            return Unauthorized();
+
+        var refreshToken = await _db.RefreshTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t =>
+                t.Token == tokenGuid &&
+                t.RevokedAt == null &&
+                t.ExpiresAt > DateTime.UtcNow);
+
+        if (refreshToken is null) return Unauthorized();
+
+        refreshToken.RevokedAt = DateTime.UtcNow;
+
+        var newAccessToken = _jwtService.GenerateAccessToken(refreshToken.User.Id, refreshToken.User.Email);
+        var newRefreshTokenValue = Guid.NewGuid();
+
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = refreshToken.UserId,
+            Token = newRefreshTokenValue,
+            ExpiresAt = DateTime.UtcNow.AddHours(_settings.RefreshTokenExpiryHours),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        if (Request.Cookies.ContainsKey("access_token"))
+        {
+            Response.Cookies.Append("access_token", newAccessToken, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Lax,
+                Expires = DateTimeOffset.UtcNow.AddHours(_settings.AccessTokenExpiryHours)
+            });
+        }
+
+        return Ok(new
+        {
+            access_token = newAccessToken,
+            refresh_token = newRefreshTokenValue.ToString(),
+            expires_in = _settings.AccessTokenExpiryHours * 3600
+        });
+    }
 }
