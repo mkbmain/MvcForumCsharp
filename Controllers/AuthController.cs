@@ -163,4 +163,29 @@ public class AuthController : Controller
             expires_in = _settings.AccessTokenExpiryHours * 3600
         });
     }
+
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        var userIdString = User.FindFirst("sub")?.Value;
+
+        if (Guid.TryParse(userIdString, out var userId))
+        {
+            var activeTokens = await _db.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ToListAsync();
+
+            foreach (var t in activeTokens)
+                t.RevokedAt = DateTime.UtcNow;
+
+            await _db.SaveChangesAsync();
+        }
+
+        Response.Cookies.Delete("access_token");
+
+        if (Request.Headers.Accept.ToString().Contains("application/json"))
+            return NoContent();
+
+        return Redirect("/auth/login");
+    }
 }

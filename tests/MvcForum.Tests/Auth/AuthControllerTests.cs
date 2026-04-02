@@ -267,4 +267,45 @@ public class AuthControllerTests : IDisposable
 
         Assert.IsType<UnauthorizedResult>(result);
     }
+
+    // --- Logout ---
+
+    private void SetAuthenticatedUser(Guid userId)
+    {
+        var claims = new[]
+        {
+            new System.Security.Claims.Claim("sub", userId.ToString()),
+        };
+        var identity = new System.Security.Claims.ClaimsIdentity(claims, "Test");
+        _controller.ControllerContext.HttpContext.User =
+            new System.Security.Claims.ClaimsPrincipal(identity);
+    }
+
+    [Fact]
+    public async Task Logout_RevokesAllActiveRefreshTokensForUser()
+    {
+        var (user, rt1) = await SeedActiveRefreshToken();
+        var rt2 = new MvcForum.Database.Entities.RefreshToken
+        {
+            Id = Guid.NewGuid(), UserId = user.Id, Token = Guid.NewGuid(),
+            ExpiresAt = DateTime.UtcNow.AddHours(24), CreatedAt = DateTime.UtcNow
+        };
+        _db.RefreshTokens.Add(rt2);
+        await _db.SaveChangesAsync();
+        SetAuthenticatedUser(user.Id);
+
+        await _controller.Logout();
+
+        var tokens = await _db.RefreshTokens.ToListAsync();
+        Assert.All(tokens, t => Assert.NotNull(t.RevokedAt));
+    }
+
+    [Fact]
+    public async Task Logout_WithNoValidUserId_StillReturnsRedirect()
+    {
+        // unauthenticated context — should not throw
+        var result = await _controller.Logout();
+
+        Assert.IsType<RedirectResult>(result);
+    }
 }
