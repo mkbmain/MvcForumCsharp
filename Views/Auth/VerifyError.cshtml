@@ -1,0 +1,11 @@
+@{
+    ViewData["Title"] = "Link Expired";
+}
+
+<div class="row justify-content-center mt-5">
+    <div class="col-md-5 text-center">
+        <h2 class="mb-3">This link has expired</h2>
+        <p class="text-muted">Magic links are only valid for 15 minutes. Request a new one below.</p>
+        <a asp-controller="Auth" asp-action="Login" class="btn btn-primary mt-4">Get a new link</a>
+    </div>
+</div>
