@@ -1,0 +1,61 @@
+@using MvcForum.Models.Forum
+@model CategoryPostsViewModel
+@{
+    ViewData["Title"] = Model.Category.Name;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>@Model.Category.Name</h2>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <a href="/categories/@Model.Category.Slug/posts/new" class="btn btn-primary">New Post</a>
+    }
+</div>
+
+@if (!Model.Posts.Items.Any())
+{
+    <p class="text-muted">No posts yet. Be the first!</p>
+}
+else
+{
+    <div class="list-group mb-4">
+        @foreach (var post in Model.Posts.Items)
+        {
+            <a href="/posts/@post.Id" class="list-group-item list-group-item-action">
+                <div class="d-flex justify-content-between">
+                    <h5 class="mb-1">@post.Title</h5>
+                    <small class="text-muted">@post.LastActivityAt.ToString("MMM d, yyyy")</small>
+                </div>
+                <small class="text-muted">by @post.Author.Email</small>
+            </a>
+        }
+    </div>
+
+    @if (Model.Posts.TotalPages > 1)
+    {
+        <nav>
+            <ul class="pagination">
+                @if (Model.Posts.HasPreviousPage)
+                {
+                    <li class="page-item">
+                        <a class="page-link" href="/categories/@Model.Category.Slug?page=@(Model.Posts.Page - 1)">Previous</a>
+                    </li>
+                }
+                @for (int i = 1; i <= Model.Posts.TotalPages; i++)
+                {
+                    <li class="page-item @(i == Model.Posts.Page ? "active" : "")">
+                        <a class="page-link" href="/categories/@Model.Category.Slug?page=@i">@i</a>
+                    </li>
+                }
+                @if (Model.Posts.HasNextPage)
+                {
+                    <li class="page-item">
+                        <a class="page-link" href="/categories/@Model.Category.Slug?page=@(Model.Posts.Page + 1)">Next</a>
+                    </li>
+                }
+            </ul>
+        </nav>
+    }
+}
+
+<a href="/categories" class="text-muted small">← All categories</a>

@@ -1,0 +1,34 @@
+@using MvcForum.Models.Forum
+@model CreatePostViewModel
+@{
+    ViewData["Title"] = "New Post";
+    var slug = ViewBag.CategorySlug as string;
+    var categoryName = ViewBag.CategoryName as string;
+}
+
+<h2 class="mb-4">New post in @categoryName</h2>
+
+<div class="row">
+    <div class="col-md-8">
+        <form action="/categories/@slug/posts" method="post">
+            @Html.AntiForgeryToken()
+            <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+            <div class="mb-3">
+                <label asp-for="Title" class="form-label">Title</label>
+                <input asp-for="Title" class="form-control" placeholder="Post title" />
+                <span asp-validation-for="Title" class="text-danger small"></span>
+            </div>
+            <div class="mb-3">
+                <label asp-for="Body" class="form-label">Body <span class="text-muted small">(max 5000 characters)</span></label>
+                <textarea asp-for="Body" class="form-control" rows="10" placeholder="Write your post..."></textarea>
+                <span asp-validation-for="Body" class="text-danger small"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Post</button>
+            <a href="/categories/@slug" class="btn btn-outline-secondary ms-2">Cancel</a>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+}
