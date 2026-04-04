@@ -24,4 +24,8 @@ public partial class User
     public virtual ICollection<UserTimeout> IssuedTimeouts { get; set; } = new List<UserTimeout>();
 
     public virtual ICollection<UserTimeout> ReceivedTimeouts { get; set; } = new List<UserTimeout>();
+
+    public virtual ICollection<Post> Posts { get; set; } = new List<Post>();
+
+    public virtual ICollection<Reply> Replies { get; set; } = new List<Reply>();
 }

@@ -22,6 +22,12 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<UserTimeout> UserTimeouts { get; set; }
 
+    public virtual DbSet<Category> Categories { get; set; }
+
+    public virtual DbSet<Post> Posts { get; set; }
+
+    public virtual DbSet<Reply> Replies { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("pgcrypto");
@@ -149,6 +155,89 @@ public partial class AppDbContext : DbContext
                 .WithMany(p => p.IssuedTimeouts)
                 .HasForeignKey(d => d.IssuedById)
                 .HasConstraintName("user_timeouts_issued_by_id_fkey");
+        });
+
+        modelBuilder.Entity<Category>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("categories_pkey");
+
+            entity.ToTable("categories");
+
+            entity.Property(e => e.Id)
+                .HasColumnName("id")
+                .ValueGeneratedOnAdd();
+            entity.Property(e => e.Name)
+                .HasMaxLength(100)
+                .HasColumnName("name");
+            entity.Property(e => e.Slug)
+                .HasMaxLength(100)
+                .HasColumnName("slug");
+            entity.HasIndex(e => e.Slug, "categories_slug_key").IsUnique();
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<Post>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("posts_pkey");
+
+            entity.ToTable("posts");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.CategoryId).HasColumnName("category_id");
+            entity.Property(e => e.AuthorId).HasColumnName("author_id");
+            entity.Property(e => e.Title)
+                .HasMaxLength(150)
+                .HasColumnName("title");
+            entity.Property(e => e.Body)
+                .HasMaxLength(5000)
+                .HasColumnName("body");
+            entity.Property(e => e.LastActivityAt).HasColumnName("last_activity_at");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasOne(d => d.Category)
+                .WithMany(p => p.Posts)
+                .HasForeignKey(d => d.CategoryId)
+                .HasConstraintName("posts_category_id_fkey");
+
+            entity.HasOne(d => d.Author)
+                .WithMany(p => p.Posts)
+                .HasForeignKey(d => d.AuthorId)
+                .HasConstraintName("posts_author_id_fkey");
+        });
+
+        modelBuilder.Entity<Reply>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("replies_pkey");
+
+            entity.ToTable("replies");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.PostId).HasColumnName("post_id");
+            entity.Property(e => e.AuthorId).HasColumnName("author_id");
+            entity.Property(e => e.Body)
+                .HasMaxLength(5000)
+                .HasColumnName("body");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasOne(d => d.Post)
+                .WithMany(p => p.Replies)
+                .HasForeignKey(d => d.PostId)
+                .HasConstraintName("replies_post_id_fkey");
+
+            entity.HasOne(d => d.Author)
+                .WithMany(p => p.Replies)
+                .HasForeignKey(d => d.AuthorId)
+                .HasConstraintName("replies_author_id_fkey");
         });
 
         OnModelCreatingPartial(modelBuilder);
