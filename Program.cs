@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MvcForum.Auth;
 using MvcForum.Database;
+using MvcForum.Database.Entities;
+using MvcForum.Forum;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +52,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddScoped<IModActionService, ModActionService>();
 builder.Services.AddScoped<TimeoutCheckFilter>();
+builder.Services.AddScoped<IPostService, PostService>();
+builder.Services.AddScoped<IReplyService, ReplyService>();
 
 builder.Services.AddAuthorization(options =>
 {
@@ -67,6 +71,19 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    if (!db.Categories.Any())
+    {
+        db.Categories.AddRange(
+            new Category { Name = "General",       Slug = "general",       CreatedAt = DateTime.UtcNow },
+            new Category { Name = "Announcements", Slug = "announcements", CreatedAt = DateTime.UtcNow }
+        );
+        db.SaveChanges();
+    }
+}
 
 if (!app.Environment.IsDevelopment())
 {
