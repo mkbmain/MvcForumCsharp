@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using MvcForum.Database.Entities;
@@ -17,6 +17,10 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<RefreshToken> RefreshTokens { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
+
+    public virtual DbSet<ModPermissions> ModPermissions { get; set; }
+
+    public virtual DbSet<UserTimeout> UserTimeouts { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -91,6 +95,60 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Email)
                 .HasMaxLength(255)
                 .HasColumnName("email");
+            entity.Property(e => e.Role)
+                .HasColumnName("role")
+                .HasDefaultValue(Role.Creator)
+                .HasConversion<string>();
+            entity.Property(e => e.IsBanned)
+                .HasColumnName("is_banned")
+                .HasDefaultValue(false);
+        });
+
+        modelBuilder.Entity<ModPermissions>(entity =>
+        {
+            entity.HasKey(e => e.UserId).HasName("mod_permissions_pkey");
+
+            entity.ToTable("mod_permissions");
+
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.MaxTimeoutHours)
+                .HasColumnName("max_timeout_hours")
+                .HasDefaultValue(48);
+            entity.Property(e => e.MaxSoftDeleteHours)
+                .HasColumnName("max_soft_delete_hours")
+                .HasDefaultValue(48);
+
+            entity.HasOne(d => d.User)
+                .WithOne(p => p.ModPermissions)
+                .HasForeignKey<ModPermissions>(d => d.UserId)
+                .HasConstraintName("mod_permissions_user_id_fkey");
+        });
+
+        modelBuilder.Entity<UserTimeout>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("user_timeouts_pkey");
+
+            entity.ToTable("user_timeouts");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.IssuedById).HasColumnName("issued_by_id");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasOne(d => d.User)
+                .WithMany(p => p.ReceivedTimeouts)
+                .HasForeignKey(d => d.UserId)
+                .HasConstraintName("user_timeouts_user_id_fkey");
+
+            entity.HasOne(d => d.IssuedBy)
+                .WithMany(p => p.IssuedTimeouts)
+                .HasForeignKey(d => d.IssuedById)
+                .HasConstraintName("user_timeouts_issued_by_id_fkey");
         });
 
         OnModelCreatingPartial(modelBuilder);

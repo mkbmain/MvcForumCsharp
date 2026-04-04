@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using MvcForum.Database.Entities;
 
 namespace MvcForum.Auth;
 
@@ -15,15 +16,16 @@ public class JwtService
         _settings = settings.Value;
     }
 
-    public string GenerateAccessToken(Guid userId, string email)
+    public string GenerateAccessToken(User user)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.JwtSecret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var claims = new[]
         {
-            new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, email),
+            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new Claim(JwtRegisteredClaimNames.Email, user.Email),
+            new Claim("role", user.Role.ToString()),
             new Claim(JwtRegisteredClaimNames.Iat,
                 DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
                 ClaimValueTypes.Integer64)
@@ -46,8 +48,6 @@ public class JwtService
         {
             var handler = new JwtSecurityTokenHandler
             {
-                // Preserve original claim names (e.g. "sub") instead of mapping
-                // them to long-form WS-Federation URIs.
                 MapInboundClaims = false
             };
             return handler.ValidateToken(token, new TokenValidationParameters

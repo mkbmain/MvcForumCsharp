@@ -43,6 +43,7 @@ public class AuthController : Controller
             {
                 Id = Guid.NewGuid(),
                 Email = model.Email,
+                Role = Role.Creator,
                 CreatedAt = DateTime.UtcNow
             };
             _db.Users.Add(user);
@@ -79,9 +80,11 @@ public class AuthController : Controller
 
         if (magicLink is null) return View("VerifyError");
 
+        if (magicLink.User.IsBanned) return Forbid();
+
         magicLink.UsedAt = DateTime.UtcNow;
 
-        var accessToken = _jwtService.GenerateAccessToken(magicLink.User.Id, magicLink.User.Email);
+        var accessToken = _jwtService.GenerateAccessToken(magicLink.User);
 
         var refreshTokenValue = Guid.NewGuid();
         _db.RefreshTokens.Add(new RefreshToken
@@ -133,7 +136,7 @@ public class AuthController : Controller
 
         refreshToken.RevokedAt = DateTime.UtcNow;
 
-        var newAccessToken = _jwtService.GenerateAccessToken(refreshToken.User.Id, refreshToken.User.Email);
+        var newAccessToken = _jwtService.GenerateAccessToken(refreshToken.User);
         var newRefreshTokenValue = Guid.NewGuid();
 
         _db.RefreshTokens.Add(new RefreshToken

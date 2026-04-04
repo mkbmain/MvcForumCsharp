@@ -48,6 +48,24 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
+builder.Services.AddScoped<IModActionService, ModActionService>();
+builder.Services.AddScoped<TimeoutCheckFilter>();
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("CreatorOrAbove", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireClaim("role", "Creator", "Mod", "Admin"));
+
+    options.AddPolicy("ModOrAbove", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireClaim("role", "Mod", "Admin"));
+
+    options.AddPolicy("AdminOnly", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireClaim("role", "Admin"));
+});
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())

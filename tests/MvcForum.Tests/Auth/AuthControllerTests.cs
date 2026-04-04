@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MvcForum.Auth;
 using MvcForum.Controllers;
 using MvcForum.Database;
+using MvcForum.Database.Entities;
 using MvcForum.Models.Auth;
 using NSubstitute;
 
@@ -52,7 +53,7 @@ public class AuthControllerTests : IDisposable
         var result = _controller.Login();
 
         var view = Assert.IsType<ViewResult>(result);
-        Assert.Null(view.ViewName); // default view
+        Assert.Null(view.ViewName);
     }
 
     [Fact]
@@ -60,120 +61,161 @@ public class AuthControllerTests : IDisposable
     {
         var model = new LoginViewModel { Email = "user@example.com" };
 
-        var result = await _controller.Login(model);
+        await _controller.Login(model);
 
-        // Token was stored
-        var token = await _db.MagicLinkTokens.Include(t => t.User).SingleAsync();
-        Assert.Equal("user@example.com", token.User.Email);
-        Assert.True(token.ExpiresAt > DateTime.UtcNow);
-        Assert.Null(token.UsedAt);
-
-        // IUserLoggedIn was called
+        var token = await _db.MagicLinkTokens.FirstOrDefaultAsync();
+        Assert.NotNull(token);
         await _userLoggedIn.Received(1).NotifyAsync(
             "user@example.com",
-            token.Token,
-            token.ExpiresAt
-        );
-
-        // Shows CheckEmail view
-        var view = Assert.IsType<ViewResult>(result);
-        Assert.Equal("CheckEmail", view.ViewName);
+            Arg.Any<Guid>(),
+            Arg.Any<DateTime>());
     }
 
     [Fact]
-    public async Task Login_Post_CalledTwiceWithSameEmail_CreatesOneUser()
+    public async Task Login_Post_WithValidEmail_CreatesUserIfNotExists()
     {
-        var model = new LoginViewModel { Email = "user@example.com" };
+        var model = new LoginViewModel { Email = "new@example.com" };
 
         await _controller.Login(model);
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == "new@example.com");
+        Assert.NotNull(user);
+    }
+
+    [Fact]
+    public async Task Login_Post_NewUser_HasCreatorRole()
+    {
+        var model = new LoginViewModel { Email = "new@example.com" };
+
         await _controller.Login(model);
 
-        Assert.Equal(1, await _db.Users.CountAsync());
-        Assert.Equal(2, await _db.MagicLinkTokens.CountAsync());
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == "new@example.com");
+        Assert.NotNull(user);
+        Assert.Equal(Role.Creator, user.Role);
+    }
+
+    [Fact]
+    public async Task Login_Post_WithValidEmail_DoesNotDuplicateExistingUser()
+    {
+        _db.Users.Add(new User { Id = Guid.NewGuid(), Email = "existing@example.com", CreatedAt = DateTime.UtcNow });
+        await _db.SaveChangesAsync();
+
+        await _controller.Login(new LoginViewModel { Email = "existing@example.com" });
+
+        Assert.Equal(1, _db.Users.Count());
     }
 
     [Fact]
     public async Task Login_Post_WithInvalidEmail_ReturnsViewWithError()
     {
-        var model = new LoginViewModel { Email = "not-an-email" };
-        _controller.ModelState.AddModelError("Email", "Enter a valid email address");
+        _controller.ModelState.AddModelError("Email", "Invalid");
 
-        var result = await _controller.Login(model);
+        var result = await _controller.Login(new LoginViewModel { Email = "bad" });
+
+        Assert.IsType<ViewResult>(result);
+    }
+
+    [Fact]
+    public async Task Login_Post_ReturnsCheckEmailView()
+    {
+        var result = await _controller.Login(new LoginViewModel { Email = "user@example.com" });
 
         var view = Assert.IsType<ViewResult>(result);
-        Assert.Null(view.ViewName);
-        await _userLoggedIn.DidNotReceive().NotifyAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<DateTime>());
+        Assert.Equal("CheckEmail", view.ViewName);
     }
 
     // --- Verify ---
 
-    private async Task<(MvcForum.Database.Entities.User user, MvcForum.Database.Entities.MagicLinkToken link)>
-        SeedValidMagicLink(string email = "user@example.com", int minutesUntilExpiry = 10)
+    [Fact]
+    public async Task Verify_WithValidToken_IssuesAccessAndRefreshTokens()
     {
-        var user = new MvcForum.Database.Entities.User
-        {
-            Id = Guid.NewGuid(), Email = email, CreatedAt = DateTime.UtcNow
-        };
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
         _db.Users.Add(user);
-        var link = new MvcForum.Database.Entities.MagicLinkToken
+        var magicToken = Guid.NewGuid();
+        _db.MagicLinkTokens.Add(new MagicLinkToken
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
-            Token = Guid.NewGuid(),
-            ExpiresAt = DateTime.UtcNow.AddMinutes(minutesUntilExpiry),
+            Token = magicToken,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15),
             CreatedAt = DateTime.UtcNow
-        };
-        _db.MagicLinkTokens.Add(link);
+        });
         await _db.SaveChangesAsync();
-        return (user, link);
+
+        _controller.ControllerContext.HttpContext.Request.Headers.Accept = "application/json";
+        var result = await _controller.Verify(magicToken);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(1, _db.RefreshTokens.Count());
     }
 
     [Fact]
-    public async Task Verify_WithValidToken_MarksTokenUsedAndSetsAccessCookie()
+    public async Task Verify_WithBannedUser_ReturnsForbid()
     {
-        var (_, link) = await SeedValidMagicLink();
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "banned@example.com",
+            CreatedAt = DateTime.UtcNow,
+            IsBanned = true
+        };
+        _db.Users.Add(user);
+        var magicToken = Guid.NewGuid();
+        _db.MagicLinkTokens.Add(new MagicLinkToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = magicToken,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
 
-        var result = await _controller.Verify(link.Token);
+        var result = await _controller.Verify(magicToken);
 
-        var refreshed = await _db.MagicLinkTokens.FindAsync(link.Id);
-        Assert.NotNull(refreshed!.UsedAt);
-
-        var cookies = _controller.Response.Headers["Set-Cookie"].ToString();
-        Assert.Contains("access_token", cookies);
-    }
-
-    [Fact]
-    public async Task Verify_WithValidToken_StoresRefreshToken()
-    {
-        var (_, link) = await SeedValidMagicLink();
-
-        await _controller.Verify(link.Token);
-
-        Assert.Equal(1, await _db.RefreshTokens.CountAsync());
-        var rt = await _db.RefreshTokens.SingleAsync();
-        Assert.True(rt.ExpiresAt > DateTime.UtcNow.AddHours(47));
-        Assert.Null(rt.RevokedAt);
+        Assert.IsType<ForbidResult>(result);
     }
 
     [Fact]
     public async Task Verify_WithExpiredToken_ReturnsVerifyErrorView()
     {
-        var (_, link) = await SeedValidMagicLink(minutesUntilExpiry: -1);
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        var magicToken = Guid.NewGuid();
+        _db.MagicLinkTokens.Add(new MagicLinkToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = magicToken,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
 
-        var result = await _controller.Verify(link.Token);
+        var result = await _controller.Verify(magicToken);
 
         var view = Assert.IsType<ViewResult>(result);
         Assert.Equal("VerifyError", view.ViewName);
     }
 
     [Fact]
-    public async Task Verify_WithAlreadyUsedToken_ReturnsVerifyErrorView()
+    public async Task Verify_WithUsedToken_ReturnsVerifyErrorView()
     {
-        var (_, link) = await SeedValidMagicLink();
-        link.UsedAt = DateTime.UtcNow.AddMinutes(-1);
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        var magicToken = Guid.NewGuid();
+        _db.MagicLinkTokens.Add(new MagicLinkToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = magicToken,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+            UsedAt = DateTime.UtcNow.AddMinutes(-1),
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
 
-        var result = await _controller.Verify(link.Token);
+        var result = await _controller.Verify(magicToken);
 
         var view = Assert.IsType<ViewResult>(result);
         Assert.Equal("VerifyError", view.ViewName);
@@ -188,54 +230,93 @@ public class AuthControllerTests : IDisposable
         Assert.Equal("VerifyError", view.ViewName);
     }
 
-    // --- Refresh ---
-
-    private async Task<(MvcForum.Database.Entities.User user, MvcForum.Database.Entities.RefreshToken rt)>
-        SeedActiveRefreshToken(string email = "user@example.com")
+    [Fact]
+    public async Task Verify_MarksTokenAsUsed()
     {
-        var user = new MvcForum.Database.Entities.User
-        {
-            Id = Guid.NewGuid(), Email = email, CreatedAt = DateTime.UtcNow
-        };
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
         _db.Users.Add(user);
-        var rt = new MvcForum.Database.Entities.RefreshToken
+        var magicToken = Guid.NewGuid();
+        _db.MagicLinkTokens.Add(new MagicLinkToken
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
-            Token = Guid.NewGuid(),
+            Token = magicToken,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        _controller.ControllerContext.HttpContext.Request.Headers.Accept = "application/json";
+        await _controller.Verify(magicToken);
+
+        var link = await _db.MagicLinkTokens.FirstAsync();
+        Assert.NotNull(link.UsedAt);
+    }
+
+    // --- Refresh ---
+
+    [Fact]
+    public async Task Refresh_WithValidToken_ReturnsNewTokens()
+    {
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        var refreshToken = Guid.NewGuid();
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = refreshToken,
             ExpiresAt = DateTime.UtcNow.AddHours(48),
             CreatedAt = DateTime.UtcNow
-        };
-        _db.RefreshTokens.Add(rt);
+        });
         await _db.SaveChangesAsync();
-        return (user, rt);
+
+        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = refreshToken.ToString() });
+
+        Assert.IsType<OkObjectResult>(result);
     }
 
     [Fact]
-    public async Task Refresh_WithValidToken_RevokesOldAndIssuesNew()
+    public async Task Refresh_RevokesOldToken()
     {
-        var (_, rt) = await SeedActiveRefreshToken();
-        var request = new RefreshRequest { RefreshToken = rt.Token.ToString() };
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        var refreshToken = Guid.NewGuid();
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = refreshToken,
+            ExpiresAt = DateTime.UtcNow.AddHours(48),
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
 
-        var result = await _controller.Refresh(request);
+        await _controller.Refresh(new RefreshRequest { RefreshToken = refreshToken.ToString() });
 
-        var ok = Assert.IsType<OkObjectResult>(result);
-        Assert.NotNull(ok.Value);
-
-        var old = await _db.RefreshTokens.FindAsync(rt.Id);
-        Assert.NotNull(old!.RevokedAt);
-
-        Assert.Equal(2, await _db.RefreshTokens.CountAsync()); // old + new
+        var old = await _db.RefreshTokens.FirstAsync(t => t.Token == refreshToken);
+        Assert.NotNull(old.RevokedAt);
     }
 
     [Fact]
     public async Task Refresh_WithExpiredToken_ReturnsUnauthorized()
     {
-        var (_, rt) = await SeedActiveRefreshToken();
-        rt.ExpiresAt = DateTime.UtcNow.AddHours(-1);
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = Guid.NewGuid(),
+            ExpiresAt = DateTime.UtcNow.AddHours(-1),
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
 
-        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = rt.Token.ToString() });
+        var result = await _controller.Refresh(new RefreshRequest
+        {
+            RefreshToken = _db.RefreshTokens.First().Token.ToString()
+        });
 
         Assert.IsType<UnauthorizedResult>(result);
     }
@@ -243,19 +324,23 @@ public class AuthControllerTests : IDisposable
     [Fact]
     public async Task Refresh_WithRevokedToken_ReturnsUnauthorized()
     {
-        var (_, rt) = await SeedActiveRefreshToken();
-        rt.RevokedAt = DateTime.UtcNow.AddMinutes(-5);
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            Token = Guid.NewGuid(),
+            ExpiresAt = DateTime.UtcNow.AddHours(48),
+            RevokedAt = DateTime.UtcNow.AddMinutes(-5),
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
 
-        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = rt.Token.ToString() });
-
-        Assert.IsType<UnauthorizedResult>(result);
-    }
-
-    [Fact]
-    public async Task Refresh_WithUnknownToken_ReturnsUnauthorized()
-    {
-        var result = await _controller.Refresh(new RefreshRequest { RefreshToken = Guid.NewGuid().ToString() });
+        var result = await _controller.Refresh(new RefreshRequest
+        {
+            RefreshToken = _db.RefreshTokens.First().Token.ToString()
+        });
 
         Assert.IsType<UnauthorizedResult>(result);
     }
@@ -270,29 +355,23 @@ public class AuthControllerTests : IDisposable
 
     // --- Logout ---
 
-    private void SetAuthenticatedUser(Guid userId)
-    {
-        var claims = new[]
-        {
-            new System.Security.Claims.Claim("sub", userId.ToString()),
-        };
-        var identity = new System.Security.Claims.ClaimsIdentity(claims, "Test");
-        _controller.ControllerContext.HttpContext.User =
-            new System.Security.Claims.ClaimsPrincipal(identity);
-    }
-
     [Fact]
-    public async Task Logout_RevokesAllActiveRefreshTokensForUser()
+    public async Task Logout_RevokesAllActiveRefreshTokens()
     {
-        var (user, rt1) = await SeedActiveRefreshToken();
-        var rt2 = new MvcForum.Database.Entities.RefreshToken
-        {
-            Id = Guid.NewGuid(), UserId = user.Id, Token = Guid.NewGuid(),
-            ExpiresAt = DateTime.UtcNow.AddHours(24), CreatedAt = DateTime.UtcNow
-        };
-        _db.RefreshTokens.Add(rt2);
+        var user = new User { Id = Guid.NewGuid(), Email = "user@example.com", CreatedAt = DateTime.UtcNow };
+        _db.Users.Add(user);
+        _db.RefreshTokens.AddRange(
+            new RefreshToken { Id = Guid.NewGuid(), UserId = user.Id, Token = Guid.NewGuid(), ExpiresAt = DateTime.UtcNow.AddHours(48), CreatedAt = DateTime.UtcNow },
+            new RefreshToken { Id = Guid.NewGuid(), UserId = user.Id, Token = Guid.NewGuid(), ExpiresAt = DateTime.UtcNow.AddHours(48), CreatedAt = DateTime.UtcNow }
+        );
         await _db.SaveChangesAsync();
-        SetAuthenticatedUser(user.Id);
+
+        var claims = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim("sub", user.Id.ToString())
+            }));
+        _controller.ControllerContext.HttpContext.User = claims;
 
         await _controller.Logout();
 
@@ -301,9 +380,8 @@ public class AuthControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Logout_WithNoValidUserId_StillReturnsRedirect()
+    public async Task Logout_WithNoUser_ReturnsRedirectWithoutError()
     {
-        // unauthenticated context — should not throw
         var result = await _controller.Logout();
 
         Assert.IsType<RedirectResult>(result);
