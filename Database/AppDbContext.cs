@@ -300,6 +300,7 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.Emoji)
                 .WithMany()
                 .HasForeignKey(d => d.EmojiId)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("post_reactions_emoji_id_fkey");
         });
 
@@ -336,6 +337,7 @@ public partial class AppDbContext : DbContext
             entity.HasOne(d => d.Emoji)
                 .WithMany()
                 .HasForeignKey(d => d.EmojiId)
+                .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("reply_reactions_emoji_id_fkey");
         });
 

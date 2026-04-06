@@ -160,11 +160,6 @@ namespace MvcForum.Database.Migrations
             migrationBuilder.DropTable(
                 name: "reply_reactions");
 
-            migrationBuilder.DeleteData(
-                table: "emojis",
-                keyColumn: "id",
-                keyValues: new object[] { (short)1, (short)2, (short)3, (short)4, (short)5, (short)6, (short)7, (short)8, (short)9, (short)10, (short)11, (short)12 });
-
             migrationBuilder.DropTable(
                 name: "emojis");
         }
