@@ -252,13 +252,14 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("emojis");
 
+            entity.HasIndex(e => e.Character, "emojis_character_key").IsUnique();
+
             entity.Property(e => e.Id)
                 .HasColumnName("id")
                 .ValueGeneratedOnAdd();
             entity.Property(e => e.Character)
                 .HasMaxLength(10)
                 .HasColumnName("character");
-            entity.HasIndex(e => e.Character, "emojis_character_key").IsUnique();
             entity.Property(e => e.Name)
                 .HasMaxLength(50)
                 .HasColumnName("name");
