@@ -1,0 +1,36 @@
+@model ReactionsPartialViewModel
+@{
+    var route = Model.TargetType == "post"
+        ? $"/posts/{Model.TargetId}/reactions"
+        : $"/replies/{Model.TargetId}/reactions";
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
+}
+
+<div class="reactions d-flex flex-wrap gap-1 mt-2">
+    @if (isAuthenticated)
+    {
+        @foreach (var group in Model.Summary.Groups)
+        {
+            var isSelected = Model.Summary.CurrentUserEmojiId == group.EmojiId;
+            var btnClass = isSelected
+                ? "btn btn-primary btn-sm"
+                : "btn btn-outline-secondary btn-sm";
+            <form method="post" action="@route" class="d-inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="emojiId" value="@group.EmojiId" />
+                <button type="submit" class="@btnClass" title="@group.Name">
+                    @group.Character@if (group.Count > 0){<span class="ms-1">@group.Count</span>}
+                </button>
+            </form>
+        }
+    }
+    else
+    {
+        @foreach (var group in Model.Summary.Groups.Where(g => g.Count > 0))
+        {
+            <span class="btn btn-outline-secondary btn-sm disabled">
+                @group.Character <span class="ms-1">@group.Count</span>
+            </span>
+        }
+    }
+</div>
