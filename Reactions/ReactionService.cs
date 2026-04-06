@@ -120,7 +120,7 @@ public class ReactionService : IReactionService
     {
         await EnsureEmojisLoadedAsync();
 
-        var idList = replyIds.ToList();
+        var idList = replyIds.Distinct().ToList();
         if (idList.Count == 0)
             return new Dictionary<Guid, ReactionSummary>();
 
