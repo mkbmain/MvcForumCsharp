@@ -6,6 +6,7 @@ using MvcForum.Auth;
 using MvcForum.Database;
 using MvcForum.Database.Entities;
 using MvcForum.Forum;
+using MvcForum.Reactions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -54,6 +55,7 @@ builder.Services.AddScoped<IModActionService, ModActionService>();
 builder.Services.AddScoped<TimeoutCheckFilter>();
 builder.Services.AddScoped<IPostService, PostService>();
 builder.Services.AddScoped<IReplyService, ReplyService>();
+builder.Services.AddScoped<IReactionService, ReactionService>();
 
 builder.Services.AddAuthorization(options =>
 {
