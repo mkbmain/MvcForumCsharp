@@ -34,6 +34,9 @@ public class ReactionService : IReactionService
         if (!_cachedEmojiIds!.Contains(emojiId))
             return ReactionResult.Fail("Invalid emoji.");
 
+        if (targetType != "post" && targetType != "reply")
+            return ReactionResult.Fail("Invalid target type.");
+
         if (targetType == "post")
         {
             var existing = await _db.PostReactions

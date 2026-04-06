@@ -152,7 +152,23 @@ public class ReactionServiceTests : IDisposable
         var result = await _service.ReactAsync(user.Id, post.Id, "post", 99);
 
         Assert.False(result.Success);
+        Assert.Equal("Invalid emoji.", result.Error);
         Assert.Equal(0, await _db.PostReactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task ReactAsync_InvalidTargetType_Fails()
+    {
+        var emoji = await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        var user = await AddUserAsync();
+        var post = await AddPostAsync(user.Id);
+
+        var result = await _service.ReactAsync(user.Id, post.Id, "invalid", emoji.Id);
+
+        Assert.False(result.Success);
+        Assert.Equal("Invalid target type.", result.Error);
+        Assert.Equal(0, await _db.PostReactions.CountAsync());
+        Assert.Equal(0, await _db.ReplyReactions.CountAsync());
     }
 
     [Fact]
