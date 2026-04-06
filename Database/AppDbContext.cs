@@ -28,6 +28,12 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<Reply> Replies { get; set; }
 
+    public virtual DbSet<Emoji> Emojis { get; set; }
+
+    public virtual DbSet<PostReaction> PostReactions { get; set; }
+
+    public virtual DbSet<ReplyReaction> ReplyReactions { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("pgcrypto");
@@ -238,6 +244,98 @@ public partial class AppDbContext : DbContext
                 .WithMany(p => p.Replies)
                 .HasForeignKey(d => d.AuthorId)
                 .HasConstraintName("replies_author_id_fkey");
+        });
+
+        modelBuilder.Entity<Emoji>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("emojis_pkey");
+
+            entity.ToTable("emojis");
+
+            entity.Property(e => e.Id)
+                .HasColumnName("id")
+                .ValueGeneratedOnAdd();
+            entity.Property(e => e.Character)
+                .HasMaxLength(10)
+                .HasColumnName("character");
+            entity.HasIndex(e => e.Character, "emojis_character_key").IsUnique();
+            entity.Property(e => e.Name)
+                .HasMaxLength(50)
+                .HasColumnName("name");
+            entity.Property(e => e.SortOrder)
+                .HasColumnName("sort_order");
+        });
+
+        modelBuilder.Entity<PostReaction>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("post_reactions_pkey");
+
+            entity.ToTable("post_reactions");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.PostId).HasColumnName("post_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.EmojiId).HasColumnName("emoji_id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasIndex(e => new { e.UserId, e.PostId }, "post_reactions_user_id_post_id_key").IsUnique();
+
+            entity.HasOne(d => d.Post)
+                .WithMany()
+                .HasForeignKey(d => d.PostId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("post_reactions_post_id_fkey");
+
+            entity.HasOne(d => d.User)
+                .WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("post_reactions_user_id_fkey");
+
+            entity.HasOne(d => d.Emoji)
+                .WithMany()
+                .HasForeignKey(d => d.EmojiId)
+                .HasConstraintName("post_reactions_emoji_id_fkey");
+        });
+
+        modelBuilder.Entity<ReplyReaction>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("reply_reactions_pkey");
+
+            entity.ToTable("reply_reactions");
+
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("id");
+            entity.Property(e => e.ReplyId).HasColumnName("reply_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.EmojiId).HasColumnName("emoji_id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasIndex(e => new { e.UserId, e.ReplyId }, "reply_reactions_user_id_reply_id_key").IsUnique();
+
+            entity.HasOne(d => d.Reply)
+                .WithMany()
+                .HasForeignKey(d => d.ReplyId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("reply_reactions_reply_id_fkey");
+
+            entity.HasOne(d => d.User)
+                .WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("reply_reactions_user_id_fkey");
+
+            entity.HasOne(d => d.Emoji)
+                .WithMany()
+                .HasForeignKey(d => d.EmojiId)
+                .HasConstraintName("reply_reactions_emoji_id_fkey");
         });
 
         OnModelCreatingPartial(modelBuilder);
