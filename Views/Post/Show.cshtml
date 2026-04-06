@@ -23,6 +23,7 @@
     </div>
     <hr />
     <p class="mt-3" style="white-space: pre-wrap">@Model.Post.Body</p>
+    <partial name="_Reactions" model="@(new ReactionsPartialViewModel { Summary = Model.PostReactions, TargetId = Model.Post.Id, TargetType = "post", PostId = Model.Post.Id })" />
 </div>
 
 <h4 class="mb-3">Replies (@Model.Replies.TotalCount)</h4>
@@ -59,6 +60,7 @@
                 }
             </div>
             <p class="mt-2 mb-0" style="white-space: pre-wrap">@reply.Body</p>
+            <partial name="_Reactions" model="@(new ReactionsPartialViewModel { Summary = Model.ReplyReactions.GetValueOrDefault(reply.Id, ReactionSummary.Empty), TargetId = reply.Id, TargetType = "reply", PostId = Model.Post.Id })" />
         </div>
     </div>
 }
