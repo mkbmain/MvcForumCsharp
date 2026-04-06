@@ -5,6 +5,7 @@ using MvcForum.Auth;
 using MvcForum.Database;
 using MvcForum.Forum;
 using MvcForum.Models.Forum;
+using MvcForum.Reactions;
 
 namespace MvcForum.Controllers;
 
@@ -14,12 +15,14 @@ public class PostController : Controller
     private readonly AppDbContext _db;
     private readonly IPostService _postService;
     private readonly IReplyService _replyService;
+    private readonly IReactionService _reactionService;
 
-    public PostController(AppDbContext db, IPostService postService, IReplyService replyService)
+    public PostController(AppDbContext db, IPostService postService, IReplyService replyService, IReactionService reactionService)
     {
         _db = db;
         _postService = postService;
         _replyService = replyService;
+        _reactionService = reactionService;
     }
 
     [HttpGet("categories/{slug}")]
@@ -77,7 +80,21 @@ public class PostController : Controller
         if (post is null) return NotFound();
 
         var replies = await _replyService.GetRepliesByPostAsync(id, page, pageSize: 20);
-        return View(new PostShowViewModel { Post = post, Replies = replies });
+
+        var currentUserIdStr = User.FindFirst("sub")?.Value;
+        var currentUserId = currentUserIdStr is not null ? Guid.Parse(currentUserIdStr) : (Guid?)null;
+
+        var postReactions = await _reactionService.GetPostReactionsAsync(id, currentUserId);
+        var replyReactions = await _reactionService.GetReplyReactionsAsync(
+            replies.Items.Select(r => r.Id), currentUserId);
+
+        return View(new PostShowViewModel
+        {
+            Post = post,
+            Replies = replies,
+            PostReactions = postReactions,
+            ReplyReactions = replyReactions
+        });
     }
 
     [HttpGet("posts/{id:guid}/edit")]
