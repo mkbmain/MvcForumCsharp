@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "/root/RiderProjects/MvcForum/.worktrees/feature-auth/MvcForum.csproj": {}
+    "/root/RiderProjects/MvcForum/MvcForum.csproj": {}
   },
   "projects": {
-    "/root/RiderProjects/MvcForum/.worktrees/feature-auth/MvcForum.csproj": {
+    "/root/RiderProjects/MvcForum/MvcForum.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "/root/RiderProjects/MvcForum/.worktrees/feature-auth/MvcForum.csproj",
+        "projectUniqueName": "/root/RiderProjects/MvcForum/MvcForum.csproj",
         "projectName": "MvcForum",
-        "projectPath": "/root/RiderProjects/MvcForum/.worktrees/feature-auth/MvcForum.csproj",
+        "projectPath": "/root/RiderProjects/MvcForum/MvcForum.csproj",
         "packagesPath": "/root/.nuget/packages/",
-        "outputPath": "/root/RiderProjects/MvcForum/.worktrees/feature-auth/obj/",
+        "outputPath": "/root/RiderProjects/MvcForum/obj/",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "/root/.nuget/NuGet/NuGet.Config"

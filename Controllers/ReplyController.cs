@@ -12,23 +12,51 @@ public class ReplyController : Controller
 {
     private readonly AppDbContext _db;
     private readonly IReplyService _replyService;
+    private readonly IPostService _postService;
 
-    public ReplyController(AppDbContext db, IReplyService replyService)
+    public ReplyController(AppDbContext db, IReplyService replyService, IPostService postService)
     {
         _db = db;
         _replyService = replyService;
+        _postService = postService;
     }
 
     [HttpPost("posts/{postId:guid}/replies")]
     [Authorize(Policy = "CreatorOrAbove")]
     [TypeFilter(typeof(TimeoutCheckFilter))]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(Guid postId, CreateReplyViewModel model)
+    public async Task<IActionResult> Create(Guid postId, [Bind(Prefix = "NewReply")] CreateReplyViewModel model)
     {
-        if (ModelState.IsValid)
+        if (!ModelState.IsValid)
         {
-            var userId = Guid.Parse(User.FindFirst("sub")!.Value);
-            await _replyService.CreateReplyAsync(userId, postId, model.Body);
+            var post = await _postService.GetPostAsync(postId);
+            if (post is null) return NotFound();
+
+            var replies = await _replyService.GetRepliesByPostAsync(postId, page: 1, pageSize: 20);
+            return View("~/Views/Post/Show.cshtml", new PostShowViewModel
+            {
+                Post = post,
+                Replies = replies,
+                NewReply = model
+            });
+        }
+
+        var userId = Guid.Parse(User.FindFirst("sub")!.Value);
+        var result = await _replyService.CreateReplyAsync(userId, postId, model.Body);
+
+        if (!result.Success)
+        {
+            var post = await _postService.GetPostAsync(postId);
+            if (post is null) return NotFound();
+
+            var replies = await _replyService.GetRepliesByPostAsync(postId, page: 1, pageSize: 20);
+            ModelState.AddModelError("NewReply.Body", result.Error!);
+            return View("~/Views/Post/Show.cshtml", new PostShowViewModel
+            {
+                Post = post,
+                Replies = replies,
+                NewReply = model
+            });
         }
 
         return Redirect($"/posts/{postId}");

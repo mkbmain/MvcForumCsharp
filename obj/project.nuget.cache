@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "izdxLxDIRg8=",
+  "dgSpecHash": "9n60ikPHS9A=",
   "success": true,
-  "projectFilePath": "/root/RiderProjects/MvcForum/.worktrees/feature-auth/MvcForum.csproj",
+  "projectFilePath": "/root/RiderProjects/MvcForum/MvcForum.csproj",
   "expectedPackageFiles": [
     "/root/.nuget/packages/humanizer.core/2.14.1/humanizer.core.2.14.1.nupkg.sha512",
     "/root/.nuget/packages/microsoft.aspnetcore.authentication.jwtbearer/10.0.5/microsoft.aspnetcore.authentication.jwtbearer.10.0.5.nupkg.sha512",
