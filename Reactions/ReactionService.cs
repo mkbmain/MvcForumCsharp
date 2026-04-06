@@ -92,9 +92,58 @@ public class ReactionService : IReactionService
         return ReactionResult.Ok();
     }
 
-    public Task<ReactionSummary> GetPostReactionsAsync(Guid postId, Guid? currentUserId)
-        => throw new NotImplementedException();
+    public async Task<ReactionSummary> GetPostReactionsAsync(Guid postId, Guid? currentUserId)
+    {
+        await EnsureEmojisLoadedAsync();
 
-    public Task<Dictionary<Guid, ReactionSummary>> GetReplyReactionsAsync(IEnumerable<Guid> replyIds, Guid? currentUserId)
-        => throw new NotImplementedException();
+        var reactions = await _db.PostReactions
+            .Where(r => r.PostId == postId)
+            .ToListAsync();
+
+        var groups = _cachedEmojis!
+            .Select(e => new ReactionGroup(
+                e.Id,
+                e.Character,
+                e.Name,
+                reactions.Count(r => r.EmojiId == e.Id)))
+            .ToList();
+
+        var currentUserEmojiId = currentUserId.HasValue
+            ? reactions.FirstOrDefault(r => r.UserId == currentUserId.Value)?.EmojiId
+            : null;
+
+        return new ReactionSummary(groups, currentUserEmojiId);
+    }
+
+    public async Task<Dictionary<Guid, ReactionSummary>> GetReplyReactionsAsync(
+        IEnumerable<Guid> replyIds, Guid? currentUserId)
+    {
+        await EnsureEmojisLoadedAsync();
+
+        var idList = replyIds.ToList();
+        if (idList.Count == 0)
+            return new Dictionary<Guid, ReactionSummary>();
+
+        var reactions = await _db.ReplyReactions
+            .Where(r => idList.Contains(r.ReplyId))
+            .ToListAsync();
+
+        return idList.ToDictionary(
+            replyId => replyId,
+            replyId =>
+            {
+                var replyReactions = reactions.Where(r => r.ReplyId == replyId).ToList();
+                var groups = _cachedEmojis!
+                    .Select(e => new ReactionGroup(
+                        e.Id,
+                        e.Character,
+                        e.Name,
+                        replyReactions.Count(r => r.EmojiId == e.Id)))
+                    .ToList();
+                var currentUserEmojiId = currentUserId.HasValue
+                    ? replyReactions.FirstOrDefault(r => r.UserId == currentUserId.Value)?.EmojiId
+                    : null;
+                return new ReactionSummary(groups, currentUserEmojiId);
+            });
+    }
 }

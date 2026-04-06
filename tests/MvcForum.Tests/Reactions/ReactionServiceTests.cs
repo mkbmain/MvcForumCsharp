@@ -230,4 +230,127 @@ public class ReactionServiceTests : IDisposable
         var reaction = await _db.ReplyReactions.FirstAsync();
         Assert.Equal(emoji2.Id, reaction.EmojiId);
     }
+
+    // ── GetPostReactionsAsync ─────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetPostReactionsAsync_ReturnsAllEmojisWithCounts()
+    {
+        var emoji1 = await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        var emoji2 = await AddEmojiAsync(2, "❤️", "heart", 2);
+        var user1 = await AddUserAsync();
+        var user2 = await AddUserAsync();
+        var post = await AddPostAsync(user1.Id);
+
+        _db.PostReactions.AddRange(
+            new PostReaction { Id = Guid.NewGuid(), PostId = post.Id, UserId = user1.Id, EmojiId = emoji1.Id, CreatedAt = DateTime.UtcNow },
+            new PostReaction { Id = Guid.NewGuid(), PostId = post.Id, UserId = user2.Id, EmojiId = emoji1.Id, CreatedAt = DateTime.UtcNow }
+        );
+        await _db.SaveChangesAsync();
+
+        var summary = await _service.GetPostReactionsAsync(post.Id, null);
+
+        Assert.Equal(2, summary.Groups.Count);
+        var thumbs = summary.Groups.First(g => g.EmojiId == emoji1.Id);
+        Assert.Equal(2, thumbs.Count);
+        var heart = summary.Groups.First(g => g.EmojiId == emoji2.Id);
+        Assert.Equal(0, heart.Count);
+    }
+
+    [Fact]
+    public async Task GetPostReactionsAsync_ReturnsCurrentUserEmojiId()
+    {
+        var emoji = await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        var user = await AddUserAsync();
+        var post = await AddPostAsync(user.Id);
+        _db.PostReactions.Add(new PostReaction
+        {
+            Id = Guid.NewGuid(), PostId = post.Id, UserId = user.Id,
+            EmojiId = emoji.Id, CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        var summary = await _service.GetPostReactionsAsync(post.Id, user.Id);
+
+        Assert.Equal(emoji.Id, summary.CurrentUserEmojiId);
+    }
+
+    [Fact]
+    public async Task GetPostReactionsAsync_NoCurrentUser_CurrentUserEmojiIdIsNull()
+    {
+        var emoji = await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        var user = await AddUserAsync();
+        var post = await AddPostAsync(user.Id);
+        _db.PostReactions.Add(new PostReaction
+        {
+            Id = Guid.NewGuid(), PostId = post.Id, UserId = user.Id,
+            EmojiId = emoji.Id, CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        var summary = await _service.GetPostReactionsAsync(post.Id, null);
+
+        Assert.Null(summary.CurrentUserEmojiId);
+    }
+
+    // ── GetReplyReactionsAsync ────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetReplyReactionsAsync_ReturnsSummaryPerReply()
+    {
+        var emoji = await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        var user = await AddUserAsync();
+        var post = await AddPostAsync(user.Id);
+        var reply1 = await AddReplyAsync(post.Id, user.Id);
+        var reply2 = await AddReplyAsync(post.Id, user.Id);
+
+        _db.ReplyReactions.Add(new ReplyReaction
+        {
+            Id = Guid.NewGuid(), ReplyId = reply1.Id, UserId = user.Id,
+            EmojiId = emoji.Id, CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        var result = await _service.GetReplyReactionsAsync([reply1.Id, reply2.Id], user.Id);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(1, result[reply1.Id].Groups.First(g => g.EmojiId == emoji.Id).Count);
+        Assert.Equal(emoji.Id, result[reply1.Id].CurrentUserEmojiId);
+        Assert.Equal(0, result[reply2.Id].Groups.First(g => g.EmojiId == emoji.Id).Count);
+        Assert.Null(result[reply2.Id].CurrentUserEmojiId);
+    }
+
+    [Fact]
+    public async Task GetReplyReactionsAsync_EmptyInput_ReturnsEmptyDictionary()
+    {
+        await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+
+        var result = await _service.GetReplyReactionsAsync([], null);
+
+        Assert.Empty(result);
+    }
+
+    // ── Cache ─────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task EnsureEmojisLoaded_ReloadsAfterOneHour()
+    {
+        // Seed 1 emoji, trigger first cache load
+        await AddEmojiAsync(1, "👍", "thumbs_up", 1);
+        await _service.GetPostReactionsAsync(Guid.NewGuid(), null);
+
+        // Add a second emoji directly to DB (bypasses cache)
+        await AddEmojiAsync(2, "❤️", "heart", 2);
+
+        // Expire the cache by reaching in with reflection
+        var field = typeof(ReactionService).GetField(
+            "_cacheLoadedAt",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        field!.SetValue(_service, DateTime.UtcNow.AddHours(-2));
+
+        // Next call should reload: now 2 emoji groups returned
+        var summary = await _service.GetPostReactionsAsync(Guid.NewGuid(), null);
+
+        Assert.Equal(2, summary.Groups.Count);
+    }
 }
